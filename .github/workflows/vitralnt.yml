@@ -3,7 +3,7 @@ name: VitralNT
 
 on:
   push:
-    branches: [vitralnt]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
