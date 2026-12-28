@@ -6,7 +6,7 @@
 
 use std::time::Instant;
 
-use windows::Win32::Foundation::FILETIME;
+use windows::Win32::Foundation::{FILETIME, HANDLE};
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX2};
 use windows::Win32::System::SystemInformation::{GetSystemInfo, SYSTEM_INFO};
 use windows::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
@@ -22,8 +22,9 @@ pub struct MemorySnapshot {
 }
 
 /// Lê a memória do processo atual. `private_working_set` vem de
-/// `PROCESS_MEMORY_COUNTERS_EX2` (Win 10 21H2+ / Win 11); em sistemas mais antigos
-/// fica 0 e só os outros campos são preenchidos.
+/// `PROCESS_MEMORY_COUNTERS_EX2` (Win 10 21H2+ / Win 11). No LiberNT esse campo volta 0:
+/// aí vem da consulta direta ao núcleo. Em sistemas mais antigos fica 0 e só os outros
+/// campos são preenchidos.
 pub fn memory() -> MemorySnapshot {
     unsafe {
         let mut c = PROCESS_MEMORY_COUNTERS_EX2 {
@@ -40,11 +41,25 @@ pub fn memory() -> MemorySnapshot {
             return MemorySnapshot::default();
         }
         MemorySnapshot {
-            private_working_set: c.PrivateWorkingSetSize as u64,
+            private_working_set: if c.PrivateWorkingSetSize != 0 { c.PrivateWorkingSetSize as u64 } else { private_working_set_nt() },
             working_set: c.WorkingSetSize as u64,
             private_commit: c.PrivateUsage as u64,
         }
     }
+}
+
+/// Memória privada residente pela `NtQueryInformationProcess(ProcessVmCounters)`, com a
+/// estrutura `VM_COUNTERS_EX2`. 0 se o sistema não conhece essa versão dela.
+fn private_working_set_nt() -> u64 {
+    #[link(name = "ntdll")]
+    unsafe extern "system" {
+        fn NtQueryInformationProcess(process: HANDLE, class: i32, info: *mut std::ffi::c_void, len: u32, ret: *mut u32) -> i32;
+    }
+    const PROCESS_VM_COUNTERS: i32 = 3;
+    // 14 campos do tamanho de um ponteiro; o 13º é PrivateWorkingSetSize.
+    let mut v = [0usize; 14];
+    let st = unsafe { NtQueryInformationProcess(GetCurrentProcess(), PROCESS_VM_COUNTERS, v.as_mut_ptr() as *mut _, std::mem::size_of_val(&v) as u32, std::ptr::null_mut()) };
+    if st >= 0 { v[12] as u64 } else { 0 }
 }
 
 fn ft(f: FILETIME) -> u64 {

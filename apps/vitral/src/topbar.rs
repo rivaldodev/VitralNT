@@ -4614,7 +4614,7 @@ fn find_ai_apps() -> Vec<(&'static str, String)> {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
     }
-    let mut apps: Vec<(String, String)> = crate::apps::all_apps().into_iter().map(|(n, id)| (n.to_lowercase(), format!("shell:AppsFolder\\{id}"))).collect();
+    let mut apps: Vec<(String, String)> = crate::apps::all_apps().into_iter().map(|(n, id)| (n.to_lowercase(), crate::apps::app_launch(&id))).collect();
     for p in crate::apps::taskbar_pins() {
         let stem = std::path::Path::new(&p).file_stem().map(|s| s.to_string_lossy().to_lowercase()).unwrap_or_default();
         apps.push((stem, p));

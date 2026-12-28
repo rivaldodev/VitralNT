@@ -1331,14 +1331,90 @@ mod tests {
         assert!(!is_link_id("C:\\Tools\\app.exe"));
         assert_eq!(app_launch("C:\\p\\x.lnk"), "C:\\p\\x.lnk");
         assert_eq!(app_launch("Foo!App"), "shell:AppsFolder\\Foo!App");
+    }
+
+    #[test]
+    fn atalhos_do_menu_iniciar_sem_a_pasta_de_inicializacao() {
+        let root = std::env::temp_dir().join(format!("vitralnt-teste-{}", std::process::id()));
+        let (sub, startup) = (root.join("Acessórios"), root.join("Startup"));
+        for d in [&sub, &startup] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        for f in [root.join("A.lnk"), sub.join("B.LNK"), sub.join("desktop.ini"), startup.join("C.lnk")] {
+            std::fs::write(f, b"").unwrap();
+        }
+        let mut names: Vec<String> = links_under(&root, &[startup]).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        names.sort();
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(names, ["A.lnk", "B.LNK"]);
+        assert!(not_an_app("Desinstalar o Foo") && !not_an_app("Calculadora"));
         assert!(can_be_app(Path::new("C:\\x\\Tool.EXE")));
         assert!(!can_be_app(Path::new("C:\\x\\foto.png")));
     }
 }
 
-/// Todos os apps do menu Iniciar (programas e apps da loja): (nome, ID para `shell:AppsFolder\<ID>`).
+/// Desinstaladores, leia-me e afins não são apps.
+fn not_an_app(name: &str) -> bool {
+    let low = name.to_lowercase();
+    ["uninstall", "desinstal", "readme", "leia-me", "release notes"].iter().any(|w| low.contains(w))
+}
+
+/// Todos os apps do menu Iniciar (programas e apps da loja): (nome, ID para [`app_launch`]).
+/// O LiberNT não tem a `shell:AppsFolder`: lá, lê direto os atalhos do menu Iniciar.
 /// Chamar num thread com COM iniciado.
 pub fn all_apps() -> Vec<(String, String)> {
+    let list = apps_folder();
+    if list.is_empty() { start_menu_apps() } else { list }
+}
+
+/// Os atalhos do menu Iniciar (do usuário e de todos): (nome, caminho do atalho).
+fn start_menu_apps() -> Vec<(String, String)> {
+    use windows::Win32::UI::Shell::{FOLDERID_CommonPrograms, FOLDERID_CommonStartup, FOLDERID_Programs, FOLDERID_Startup, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+    let known = |id: &GUID| -> Option<std::path::PathBuf> {
+        let p = unsafe { SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None) }.ok()?;
+        let s = unsafe { p.to_string() }.ok();
+        unsafe { CoTaskMemFree(Some(p.0 as *const _)) };
+        s.map(std::path::PathBuf::from)
+    };
+    // O que abre junto com o sistema não é um app da grade.
+    let skip: Vec<std::path::PathBuf> = [known(&FOLDERID_Startup), known(&FOLDERID_CommonStartup)].into_iter().flatten().collect();
+    let mut out = Vec::new();
+    for root in [known(&FOLDERID_Programs), known(&FOLDERID_CommonPrograms)].into_iter().flatten() {
+        for p in links_under(&root, &skip) {
+            let path = p.to_string_lossy().into_owned();
+            // O nome do sistema vem traduzido; sem ele, o nome do arquivo.
+            let name = shell_display_name(&path).map(|n| if is_link_id(&format!("C:\\{n}")) { stem(&n).to_string() } else { n }).unwrap_or_else(|| stem(&path).to_string());
+            if !not_an_app(&name) {
+                out.push((name, path));
+            }
+        }
+    }
+    out
+}
+
+/// Atalhos (.lnk e .url) dentro de `root` e das subpastas, menos as pastas de `skip`.
+fn links_under(root: &Path, skip: &[std::path::PathBuf]) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    let mut dirs = vec![(root.to_path_buf(), 0)];
+    while let Some((dir, depth)) = dirs.pop() {
+        for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let p = e.path();
+            match e.file_type() {
+                Ok(t) if t.is_dir() => {
+                    if depth < 6 && !skip.contains(&p) {
+                        dirs.push((p, depth + 1));
+                    }
+                }
+                _ if is_link_id(&p.to_string_lossy()) && out.len() < 2000 => out.push(p),
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
+/// Os apps da `shell:AppsFolder`.
+fn apps_folder() -> Vec<(String, String)> {
     use windows::Win32::UI::Shell::{BHID_EnumItems, IEnumShellItems, SIGDN_PARENTRELATIVEPARSING};
     let mut out = Vec::new();
     let Some(folder) = shell_item("shell:AppsFolder") else { return out };
@@ -1358,9 +1434,8 @@ pub fn all_apps() -> Vec<(String, String)> {
                 s.filter(|s| !s.is_empty())
             };
             let (Some(name), Some(id)) = (get(SIGDN_NORMALDISPLAY), get(SIGDN_PARENTRELATIVEPARSING)) else { continue };
-            let low = name.to_lowercase();
-            // Desinstaladores, leia-me e links da web não são apps.
-            if ["uninstall", "desinstal", "readme", "leia-me", "release notes"].iter().any(|w| low.contains(w)) || id.starts_with("http") {
+            // Links da web também não são apps.
+            if not_an_app(&name) || id.starts_with("http") {
                 continue;
             }
             out.push((name, id));

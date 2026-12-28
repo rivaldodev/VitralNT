@@ -508,7 +508,7 @@ fn item_hint(i: Item) -> &'static str {
 
 /// Texto sem tradução (nomes de arquivo).
 fn raw(c: &Ctx, fmt: &IDWriteTextFormat, t: &str, r: D2D_RECT_F) {
-    let wide: Vec<u16> = t.encode_utf16().collect();
+    let wide = crate::text::utf16(t);
     unsafe {
         c.d2d.DrawText(&wide, fmt, &r, c.brush, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
     }

@@ -66,6 +66,7 @@ pub(crate) fn format(
 
 impl Fonts {
     pub fn new(f: &IDWriteFactory, scale: f32) -> windows_core::Result<Self> {
+        SWAPS.get_or_init(|| find_swaps(f));
         let ui = w!("Segoe UI");
         let icons = w!("Segoe MDL2 Assets");
         let l = DWRITE_TEXT_ALIGNMENT_LEADING;
@@ -92,6 +93,74 @@ impl Fonts {
     }
 }
 
+/// Ícones que a fonte de ícones do LiberNT não tem, cada um com um parecido que ela tem.
+const SIMILAR: [(u16, u16); 27] = [
+    (0xE705, 0xEA18), // VPN: escudo
+    (0xE70B, 0xE77C), // nota rápida: bloco
+    (0xE765, 0xE75F), // teclado: teclas
+    (0xE76F, 0xE784), // separador deitado: em pé
+    (0xE775, 0xE713), // personalizar: engrenagem
+    (0xE777, 0xE72C), // reiniciar: atualizar
+    (0xE7C4, 0xE8F9), // visão geral: trocar de app
+    (0xE7F8, 0xE977), // notebook: computador
+    (0xE81E, 0xE89A), // camadas: páginas
+    (0xE82F, 0xEA80), // lâmpada
+    (0xE83D, 0xEA18), // firewall: escudo
+    (0xE841, 0xE842), // fixado
+    (0xE88A, 0xE701), // ponto de acesso: Wi-Fi
+    (0xE8B2, 0xE714), // filmes: vídeo
+    (0xE916, 0xE917), // cronômetro: relógio
+    (0xE945, 0xE7E8), // raio: energia
+    (0xE992, 0xE767), // volume, do mais baixo ao mais alto
+    (0xE993, 0xE767),
+    (0xE994, 0xE767),
+    (0xE995, 0xE767),
+    (0xE9D5, 0xEA37), // tarefas: lista
+    (0xE9E9, 0xE90F), // controles: ferramenta
+    (0xEC05, 0xE908), // rede do celular: barras de sinal
+    (0xEC48, 0xE8BE), // economia: folha
+    (0xEC4A, 0xE9D9), // desempenho: diagnóstico
+    (0xEC50, 0xE8B7), // Explorador: pasta
+    (0xECAA, 0xED35), // app sem ícone: apps
+];
+
+/// As trocas de [`SIMILAR`] que este sistema precisa. No Windows, nenhuma.
+static SWAPS: std::sync::OnceLock<Vec<(u16, u16)>> = std::sync::OnceLock::new();
+
+fn find_swaps(f: &IDWriteFactory) -> Vec<(u16, u16)> {
+    let font = || -> windows_core::Result<Option<IDWriteFont>> {
+        unsafe {
+            let mut coll = None;
+            f.GetSystemFontCollection(&mut coll, false)?;
+            let Some(coll) = coll else { return Ok(None) };
+            let (mut idx, mut exists) = (0u32, windows_core::BOOL(0));
+            coll.FindFamilyName(w!("Segoe MDL2 Assets"), &mut idx, &mut exists)?;
+            if !exists.as_bool() {
+                return Ok(None);
+            }
+            coll.GetFontFamily(idx)?.GetFirstMatchingFont(DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL).map(Some)
+        }
+    };
+    let Ok(Some(font)) = font() else { return Vec::new() };
+    let has = |c: u16| unsafe { font.HasCharacter(c as u32) }.is_ok_and(|b| b.as_bool());
+    let list: Vec<(u16, u16)> = SIMILAR.into_iter().filter(|(from, to)| !has(*from) && has(*to)).collect();
+    if !list.is_empty() {
+        log::info!("ícones: {} trocados por parecidos (a fonte deste sistema não tem)", list.len());
+    }
+    list
+}
+
+/// UTF-16 pronto para desenhar. Um ícone sozinho que falta na fonte vira um parecido.
+pub fn utf16(text: &str) -> Vec<u16> {
+    let mut wide: Vec<u16> = text.encode_utf16().collect();
+    if let [c] = wide[..]
+        && let Some((_, to)) = SWAPS.get().and_then(|l| l.iter().find(|(from, _)| *from == c))
+    {
+        wide[0] = *to;
+    }
+    wide
+}
+
 /// Desenha `text` dentro de `rect` (corta com reticências se não couber).
 pub fn draw(
     d2d: &ID2D1DeviceContext,
@@ -101,7 +170,7 @@ pub fn draw(
     rect: D2D_RECT_F,
 ) {
     let text = vitral_core::i18n::tr(text);
-    let wide: Vec<u16> = text.encode_utf16().collect();
+    let wide = utf16(&text);
     unsafe {
         d2d.DrawText(&wide, fmt, &rect, brush, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
     }
@@ -115,6 +184,28 @@ pub fn tw(text: &str) -> windows_core::HSTRING {
 /// Traduz um texto com "{}" e coloca o nome no lugar (nomes de apps, arquivos, teclas).
 pub fn trf(template: &str, value: &str) -> String {
     vitral_core::i18n::tr(template).replacen("{}", value, 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn icone_que_falta_vira_um_parecido() {
+        let _ = SWAPS.set(vec![(0xE765, 0xE75F)]);
+        assert_eq!(utf16("\u{E765}"), [0xE75F]);
+        assert_eq!(utf16("\u{E710}"), [0xE710]);
+        // Só o ícone sozinho; texto comum fica como está.
+        assert_eq!(utf16("a\u{E765}"), [0x61, 0xE765]);
+    }
+
+    #[test]
+    fn parecidos_nao_se_repetem_nem_apontam_para_outro_que_falta() {
+        for (i, (from, to)) in SIMILAR.iter().enumerate() {
+            assert!(SIMILAR.iter().skip(i + 1).all(|(f, _)| f != from));
+            assert!(SIMILAR.iter().all(|(f, _)| f != to));
+        }
+    }
 }
 
 /// Glifos da fonte Segoe MDL2 Assets (vem com o Windows 10 e 11).

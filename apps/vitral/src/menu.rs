@@ -331,7 +331,7 @@ fn paint(c: &Ctx, items: &[Entry], rows: &[(f32, f32)], glow: Option<(f32, f32, 
 }
 
 fn text_at(c: &Ctx, fmt: &IDWriteTextFormat, s: &str, r: D2D_RECT_F) {
-    let wide: Vec<u16> = s.encode_utf16().collect();
+    let wide = crate::text::utf16(s);
     unsafe { c.d2d.DrawText(&wide, fmt, &r, c.brush, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL) };
 }
 
