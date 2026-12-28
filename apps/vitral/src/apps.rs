@@ -25,7 +25,8 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
 use windows::Win32::UI::Shell::{
     IShellItem, IShellItemImageFactory, IShellLinkW, SHCreateItemFromParsingName, SIGDN_NORMALDISPLAY,
-    SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY, SIIGBF_THUMBNAILONLY, ShellExecuteW, ShellLink,
+    SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
+    SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY, SIIGBF_THUMBNAILONLY, ShellExecuteExW, ShellLink,
 };
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows_core::{GUID, HSTRING, Interface, PCWSTR, PWSTR, w};
@@ -865,8 +866,23 @@ pub fn shell_async(verb: &'static str, file: String, params: String, on_done: im
         let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).is_ok();
         let p = HSTRING::from(params.as_str());
         let params = if params.is_empty() { PCWSTR::null() } else { PCWSTR(p.as_ptr()) };
-        let r = ShellExecuteW(None, &HSTRING::from(verb), &HSTRING::from(file.as_str()), params, PCWSTR::null(), SW_SHOWNORMAL);
-        on_done(r.0 as isize);
+        let (verb, file) = (HSTRING::from(verb), HSTRING::from(file.as_str()));
+        // Igual ao ShellExecute, mas pedindo o processo de volta: no LiberNT, abrir um atalho (.lnk)
+        // sem isso falha calado (o sistema responde que deu certo e nada abre).
+        let mut info = SHELLEXECUTEINFOW {
+            cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+            fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+            lpVerb: PCWSTR(verb.as_ptr()),
+            lpFile: PCWSTR(file.as_ptr()),
+            lpParameters: params,
+            nShow: SW_SHOWNORMAL.0,
+            ..Default::default()
+        };
+        let _ = ShellExecuteExW(&mut info);
+        if !info.hProcess.is_invalid() {
+            let _ = CloseHandle(info.hProcess);
+        }
+        on_done(info.hInstApp.0 as isize);
         if com {
             CoUninitialize();
         }
