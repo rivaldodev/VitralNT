@@ -19,7 +19,16 @@ Para Windows 10 e 11, use o Vitral original. Esta versão não é feita nem mant
 
 ## Estado
 
-Em adaptação. Ainda não foi testado no LiberNT.
+Em adaptação. Funciona no LiberNT dentro de uma máquina virtual (QEMU, 27/12/2026). Ainda não foi testado em um computador de verdade.
+
+Testado: instalador, dock, barra superior, ilha, lista de apps, busca, abrir programas, Alt+Tab, Configurações e a volta da barra do LiberNT com Ctrl+Alt+Shift+F12.
+
+Limites conhecidos no LiberNT:
+
+- Não há aviso quando a internet cai ou volta.
+- As janelas de terminal aparecem no dock como "conhost", sem ícone.
+- Alguns ícones que a fonte do LiberNT não tem são trocados por parecidos.
+- Na máquina virtual, sem placa de vídeo, há pequenos engasgos.
 
 ## O que muda em relação ao Vitral
 
@@ -29,6 +38,7 @@ Base: Vitral 0.10.0, commit [`9607524`](https://github.com/Wawrzenieck/Vitral/co
 - Arquivos, janelas, chaves do Registro e pasta de configurações com nomes próprios. Os dois programas não se misturam.
 - Sem aviso de versão nova. No lugar dele, as Configurações têm um crédito com o link do projeto original.
 - Sem os pacotes MSIX e winget do Vitral.
+- Ajustes para o LiberNT: início sem as funções de rede que faltam nele, lista de apps lida do menu Iniciar, abertura de atalhos, medida de memória e ícones.
 
 O histórico do git guarda todas as mudanças. As do Vitral vêm antes das nossas.
 

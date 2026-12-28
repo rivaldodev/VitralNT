@@ -19,7 +19,16 @@ On Windows 10 and 11, use the original Vitral. Its author does not make or maint
 
 ## Status
 
-Work in progress. Not tested on LiberNT yet.
+Work in progress. It works on LiberNT in a virtual machine (QEMU, 2026-12-27). Not tested on a real computer yet.
+
+Tested: installer, dock, top bar, island, app list, search, starting programs, Alt+Tab, Settings, and getting the LiberNT taskbar back with Ctrl+Alt+Shift+F12.
+
+Known limits on LiberNT:
+
+- No notice when the internet connection drops or comes back.
+- Terminal windows show up in the dock as "conhost", without an icon.
+- Some icons that the LiberNT font does not have are replaced by similar ones.
+- In the virtual machine, without a graphics card, there are small stutters.
 
 ## Changes from Vitral
 
@@ -29,6 +38,7 @@ Base: Vitral 0.10.0, commit [`9607524`](https://github.com/Wawrzenieck/Vitral/co
 - Its own names for files, windows, Registry keys and the settings folder. The two programs do not mix.
 - No new version notice. In its place, Settings has a credit with the link to the original project.
 - Without Vitral's MSIX and winget packages.
+- Changes for LiberNT: it starts without the network functions missing there, reads the app list from the Start menu, and has fixes for opening shortcuts, memory use and icons.
 
 The git history keeps every change. Vitral's own commits come before ours.
 
