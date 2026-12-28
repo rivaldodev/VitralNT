@@ -3055,6 +3055,9 @@ impl App {
             self.unhook_tray();
             log::info!("a barra foi devolvida pelo vigia; fica à mostra até o VitralNT abrir de novo");
             self.taskbar_hidden = false;
+            // Ao ver a barra aparecer, `on_explorer_show` pode tê-la escondido de novo antes deste
+            // aviso chegar: mostra outra vez, agora que ninguém mais a esconde.
+            std::thread::spawn(vitral_shell::taskbar::restore);
             for d in self.dock.iter_mut().chain(&mut self.extra_docks) {
                 d.taskbar_hidden = false;
                 d.place();
